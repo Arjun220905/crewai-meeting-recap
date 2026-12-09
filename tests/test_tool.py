@@ -104,15 +104,15 @@ def test_live_tool_against_completed_test_meeting(tmp_path):
     tool = MeetStreamRecapTool(output_dir=tmp_path)
     raw = tool.run(bot_id=bot_id)
     result = json.loads(raw)
-    recap = Recap.model_validate(result["recap"])
     with httpx.Client(base_url=API_URL, timeout=15, trust_env=False) as client:
         run, segments = fetch_live(client, bot_id, None, os.environ["MEETSTREAM_API_KEY"])
+    folder = tmp_path / bot_id / run
+    recap = Recap.model_validate_json((folder / "recap.json").read_bytes())
+    assert recap.model_dump(mode="json") == result["recap"]
     assert (recap.bot_id, recap.run_id) == (bot_id, run)
     locations = {(segment.speaker, segment.timestamp) for segment in segments}
     citations = [*recap.scribe.items, *(ref for item in recap.analyst.items for ref in item.evidence)]
     assert all((ref.speaker, ref.timestamp) in locations for ref in citations)
-    folder = tmp_path / bot_id / run
-    assert Recap.model_validate_json((folder / "recap.json").read_bytes()) == recap
     draft = (folder / "followup_draft.md").read_text()
     assert draft.startswith("# DRAFT") and draft == result["followup_draft"]
     original = {path.name: path.read_bytes() for path in folder.iterdir()}
