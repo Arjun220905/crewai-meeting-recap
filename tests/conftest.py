@@ -1,2 +1,3 @@
-# Load the sample's SDK settings before the tests import CrewAI directly.
-import meeting_crew  # noqa: F401
+from meeting_crew.privacy import disable_reporting
+
+disable_reporting()

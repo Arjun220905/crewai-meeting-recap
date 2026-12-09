@@ -27,3 +27,5 @@ jobs:
         run: uv sync --locked --python 3.12
       - name: Test, lint, type-check, and replay
         run: make test
+      - name: Build, install, and exercise the plugin outside the checkout
+        run: uv run --locked python scripts/check_distribution.py

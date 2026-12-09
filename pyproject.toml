@@ -1,7 +1,8 @@
 [project]
 name = "crewai-meeting-recap"
-version = "0.1.0"
-description = "A MeetStream Labs example for post-meeting recaps and follow-up drafts"
+version = "0.2.0"
+description = "A MeetStream tool for CrewAI that generates cited post-call recaps and follow-up drafts"
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "crewai==1.15.28",
@@ -11,6 +12,33 @@ dependencies = [
     "python-dotenv>=1,<2",
     "uvicorn>=0.38,<1",
 ]
+
+[project.urls]
+Repository = "https://github.com/Arjun220905/crewai-meeting-recap"
+
+[project.scripts]
+crewai-meeting-recap = "meeting_crew.cli:main"
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+skip-excluded-dirs = true
+exclude = ["/fixtures/"]
+include = [
+    "/meeting_crew/*.py",
+    "/meeting_crew/fixtures/bot_detail.json",
+    "/meeting_crew/fixtures/crew_responses.json",
+    "/meeting_crew/fixtures/transcript-24c53938-6c67-4db1-b988-9a0ddf725e9c.json",
+    "/meeting_crew/fixtures/webhook.json",
+]
+
+[tool.hatch.build.targets.wheel]
+dev-mode-dirs = ["."]
+
+[tool.hatch.build.targets.sdist.force-include]
+"QUICKSTART.md" = "QUICKSTART.md"
 
 [dependency-groups]
 dev = ["mypy>=1.15,<3", "pytest>=8,<10", "pytest-socket>=0.7,<1", "ruff>=0.14,<1"]

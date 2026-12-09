@@ -8,3 +8,7 @@ __pycache__/
 .ruff_cache/
 out/
 .run/
+dist/
+build/
+*.egg-info/
+summaries/

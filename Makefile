@@ -3,17 +3,17 @@
 UV ?= uv
 
 start:
-	$(UV) run --locked --python 3.12 python -m scripts.manage start
+	$(UV) run --locked --python 3.12 crewai-meeting-recap start
 
 stop:
 	@if test -S .run/control.sock; then \
-		$(UV) run --offline --no-sync python -m scripts.manage stop; \
+		$(UV) run --offline --no-sync crewai-meeting-recap stop; \
 	else \
 		printf '%s\n' 'Server is stopped.'; \
 	fi
 
 replay:
-	$(UV) run --offline --locked python -m scripts.replay
+	$(UV) run --offline --locked crewai-meeting-recap replay
 
 test:
 	$(UV) run --offline --locked python -m pytest -q --disable-warnings -m 'not live'

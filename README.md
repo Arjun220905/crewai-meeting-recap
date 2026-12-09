@@ -1,8 +1,35 @@
 # CrewAI Meeting Recap
 
-Turn a MeetStream post-call transcript into a cited meeting recap and a follow-up draft with CrewAI and Gemini. Decisions, owners, deadlines, risks, and open questions stay linked to the source transcript. The app writes both files locally for human review.
+A Python plugin for CrewAI. Give an agent a completed MeetStream bot ID and it can retrieve the transcript, generate a cited recap with Gemini, and save a follow-up draft for review. A signed webhook can trigger the same workflow automatically when transcription finishes.
 
-[Quickstart](QUICKSTART.md) · [Live webhook setup](QUICKSTART.md#run-with-a-live-meeting) · [Troubleshooting](QUICKSTART.md#troubleshooting)
+## Use it in a CrewAI agent
+
+Install the plugin in your CrewAI project's Python 3.12 or 3.13 environment on macOS or Linux. This release uses CrewAI 1.15.28.
+
+```sh
+uv add "crewai-meeting-recap @ git+https://github.com/Arjun220905/crewai-meeting-recap.git"
+```
+
+Add the tool when constructing an agent. In this example, `reviewer_llm` is the model configured by your host application. The recap crew uses Gemini.
+
+```python
+from pathlib import Path
+
+from crewai import Agent
+from meeting_crew import MeetStreamRecapTool
+
+reviewer = Agent(
+    role="Meeting reviewer",
+    goal="Retrieve the decisions and next steps for a completed meeting",
+    backstory="You prepare meeting records for human review.",
+    llm=reviewer_llm,
+    tools=[MeetStreamRecapTool(output_dir=Path("out/live"))],
+)
+```
+
+Set `MEETSTREAM_API_KEY` and `GEMINI_API_KEY` in the host environment. The only argument the agent supplies is `bot_id`. The result is a JSON string containing the structured `recap` and Markdown `followup_draft`. A second call for the same bot reuses the saved files. The host agent receives meeting content in its tool result, so use the host model and tracing settings appropriate for that meeting.
+
+[Try the plugin without keys](QUICKSTART.md#try-the-installed-tool) · [Live webhook setup](QUICKSTART.md#run-with-a-live-meeting) · [Troubleshooting](QUICKSTART.md#troubleshooting)
 
 ## Try it locally
 
@@ -76,17 +103,19 @@ uv sync --locked --python 3.12
 make test
 ```
 
-`make test` runs the offline suite, Ruff lint and format checks, mypy, and an actual HTTP replay against an isolated local server. CI runs the same checks on Linux and macOS. The optional [Gemini smoke test](QUICKSTART.md#check-gemini-with-the-fictional-transcript) uses the bundled transcript with a configured Gemini key.
+`make test` runs the offline suite, Ruff lint and format checks, mypy, and an actual HTTP replay against an isolated local server. CI also builds the wheel and source distribution and tests the installed plugin from outside the checkout on Linux and macOS. The optional [Gemini smoke test](QUICKSTART.md#check-gemini-with-the-fictional-transcript) uses the bundled transcript with a configured Gemini key.
 
 | Path | Purpose |
 | --- | --- |
 | [`meeting_crew/`](meeting_crew/) | HTTP receiver, transcript sources, schema validation, CrewAI workflow, and SQLite worker |
 | [`scripts/`](scripts/) | Start, stop, and fixture replay commands |
-| [`fixtures/`](fixtures/) | Fictional transcript, webhook, and recorded model responses |
+| [`meeting_crew/fixtures/`](meeting_crew/fixtures/) | Fictional transcript, webhook, and recorded model responses |
 | [`tests/`](tests/) | Evidence validation, webhook signing, concurrent deliveries, retry, and provider transport checks |
 
 Runtime logs are in `.run/server.log`. See the [quickstart troubleshooting table](QUICKSTART.md#troubleshooting) for setup and processing failures.
 
 ## References
+
+The Python package follows MeetStream’s framework integrations and CrewAI’s custom tool interface. [MeetStream × LangChain](https://github.com/meetstream-ai/langchain-integration) · [MeetStream × LlamaIndex](https://github.com/meetstream-ai/llamaindex-integration) · [CrewAI custom tool guide](https://docs.crewai.com/en/learn/create-custom-tools)
 
 The webhook and transcript flow follows [MeetStream Labs](https://github.com/meetstream-ai/labs). The runtime and local command setup draw on the [Universal Agent Adapter](https://github.com/meetstream-ai/universal-agent-adapter), and the evidence review follows the approach used in [Trace](https://github.com/Arjun220905/trace-engineering-decision-agent). [MeetStream docs](https://docs.meetstream.ai) · [CrewAI docs](https://docs.crewai.com)

@@ -1,9 +1,12 @@
 import uvicorn
 
-from meeting_crew.server import Settings, create_app
+from meeting_crew.privacy import disable_reporting
 
 
 def main() -> None:
+    disable_reporting()
+    from meeting_crew.server import Settings, create_app
+
     try:
         settings = Settings.from_env()
     except ValueError as exc:

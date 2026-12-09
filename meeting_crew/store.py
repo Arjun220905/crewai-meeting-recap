@@ -14,6 +14,10 @@ from meeting_crew.contracts import Analyst, Draft, Recap, Scribe, run_key
 UNRESOLVED = ".pending"
 
 
+class WorkerBusy(RuntimeError):
+    """Another process or thread owns this output directory."""
+
+
 class Store:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -25,12 +29,12 @@ class Store:
 
     @contextmanager
     def own_worker(self) -> Iterator[None]:
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.root / ".worker.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise RuntimeError("Another worker owns this output directory") from exc
+                raise WorkerBusy("Another worker owns this output directory") from exc
             with self._db() as db:
                 db.execute("""
                     CREATE TABLE IF NOT EXISTS runs (
@@ -65,13 +69,20 @@ class Store:
                 raise RuntimeError("Delivery reservation is missing")
             return False, str(row[0])
 
-    def take(self) -> tuple[str, str | None] | None:
+    def take(self, bot_id: str | None = None) -> tuple[str, str | None] | None:
         with self._db() as db:
-            row = db.execute("""
+            row = db.execute(
+                """
                 UPDATE runs SET state = 'running'
-                WHERE rowid = (SELECT rowid FROM runs WHERE state = 'queued' ORDER BY rowid LIMIT 1)
+                WHERE rowid = (
+                    SELECT rowid FROM runs
+                    WHERE state = 'queued' AND (? IS NULL OR bot_id = ?)
+                    ORDER BY rowid LIMIT 1
+                )
                 RETURNING bot_id, run_id
-            """).fetchone()
+                """,
+                (bot_id, bot_id),
+            ).fetchone()
         if row is None:
             return None
         bot_id, run_id = map(str, row)

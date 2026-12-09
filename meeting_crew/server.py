@@ -3,54 +3,40 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import OperationalError
 from threading import Event, Thread
-from typing import Literal, cast
+from typing import cast
 
-import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from meeting_crew.contracts import EVENT, MAX_WEBHOOK_BYTES, Webhook, verify_signature
-from meeting_crew.pipeline import DEFAULT_GEMINI_MODEL, GeminiModel, RecordedLLM, gemini_api_key, run_crew
-from meeting_crew.source import API_URL, TranscriptUnavailable, fetch_fixture, fetch_live
+from meeting_crew.pipeline import DEFAULT_GEMINI_MODEL, gemini_api_key
+from meeting_crew.processing import ModelMode, RecapSettings, TranscriptSource, process_run
+from meeting_crew.source import TranscriptUnavailable
 from meeting_crew.store import Store
 
 LOG = logging.getLogger("uvicorn.error")
-TranscriptSource = Literal["fixture", "meetstream"]
-ModelMode = Literal["recorded", "gemini"]
 
 
 @dataclass(frozen=True)
-class Settings:
-    output_dir: Path = Path("out")
-    fixture_dir: Path = Path("fixtures")
-    source: TranscriptSource = "fixture"
-    model_mode: ModelMode = "recorded"
-    webhook_secret: str = ""
-    meetstream_api_key: str = ""
-    gemini_api_key: str = ""
-    gemini_model: str = DEFAULT_GEMINI_MODEL
+class Settings(RecapSettings):
+    webhook_secret: str = field(default="", repr=False)
     port: int = 3000
     host: str = "127.0.0.1"
 
     def __post_init__(self) -> None:
-        if self.source == "meetstream" and not self.meetstream_api_key:
-            raise ValueError("MEETSTREAM_API_KEY is required for TRANSCRIPT_SOURCE=meetstream")
-        if self.model_mode == "gemini" and not self.gemini_api_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for LLM_MODE=gemini")
         if (self.source == "meetstream" or self.model_mode == "gemini") and not self.webhook_secret:
             raise ValueError("MEETSTREAM_WEBHOOK_SECRET is required in live modes")
-        if self.source == "meetstream" and self.model_mode == "recorded":
-            raise ValueError("TRANSCRIPT_SOURCE=meetstream requires LLM_MODE=gemini")
+        super().__post_init__()
 
     @classmethod
     def from_env(cls) -> "Settings":
-        load_dotenv()
+        load_dotenv(Path.cwd() / ".env")
         source = os.getenv("TRANSCRIPT_SOURCE", "fixture")
         mode = os.getenv("LLM_MODE", "recorded")
         if source != "fixture" and source != "meetstream":
@@ -68,26 +54,6 @@ class Settings:
             port=int(os.getenv("PORT", "3000")),
             host=os.getenv("WEBHOOK_HOST", "127.0.0.1"),
         )
-
-
-def _process(store: Store, config: Settings, bot_id: str, pinned_run_id: str | None) -> None:
-    if pinned_run_id is not None and store.published(bot_id, pinned_run_id):
-        return
-    if config.source == "meetstream":
-        with httpx.Client(base_url=API_URL, timeout=10, trust_env=False, follow_redirects=False) as client:
-            run_id, segments = fetch_live(client, bot_id, pinned_run_id, config.meetstream_api_key)
-    else:
-        run_id, segments = fetch_fixture(config.fixture_dir, bot_id, pinned_run_id)
-    store.pin(bot_id, run_id)
-    if config.model_mode == "gemini":
-        with httpx.Client(timeout=60, trust_env=False, follow_redirects=False) as client:
-            scribe, analyst, draft = run_crew(
-                segments, GeminiModel(config.gemini_model, config.gemini_api_key, client)
-            )
-    else:
-        model = RecordedLLM(config.fixture_dir / "crew_responses.json")
-        scribe, analyst, draft = run_crew(segments, model)
-    store.publish(bot_id, run_id, scribe, analyst, draft)
 
 
 def _worker(store: Store, config: Settings, stop: Event) -> None:
@@ -113,7 +79,7 @@ def _worker(store: Store, config: Settings, stop: Event) -> None:
         bot_id, pinned_run_id = job
         succeeded = False
         try:
-            _process(store, config, bot_id, pinned_run_id)
+            process_run(store, config, bot_id, pinned_run_id)
             succeeded = True
         except TranscriptUnavailable as exc:
             LOG.warning("Post-meeting run %s failed: %s. Replay the event to retry.", bot_id, exc)

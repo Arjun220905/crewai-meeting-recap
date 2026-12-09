@@ -55,11 +55,11 @@ def test_webhook_validates_signature_and_envelope(tmp_path):
 
 
 def test_twenty_concurrent_deliveries_and_sequential_replay_run_exactly_once(tmp_path, monkeypatch, recwarn):
-    from meeting_crew import server
+    from meeting_crew import processing
 
     entered, release = Event(), Event()
     calls = []
-    original = server.run_crew
+    original = processing.run_crew
 
     def counted(segments, model):
         calls.append(1)
@@ -67,7 +67,7 @@ def test_twenty_concurrent_deliveries_and_sequential_replay_run_exactly_once(tmp
         assert release.wait(10)
         return original(segments, model)
 
-    monkeypatch.setattr(server, "run_crew", counted)
+    monkeypatch.setattr(processing, "run_crew", counted)
     with TestClient(create_app(settings(tmp_path))) as client:
         with ThreadPoolExecutor(max_workers=20) as pool:
             responses = list(pool.map(lambda _: client.post("/webhook", content=BODY), range(20)))
@@ -148,7 +148,7 @@ def test_worker_retries_a_transient_ledger_error_after_publication(tmp_path, mon
 
 @pytest.mark.parametrize("already_published", [False, True])
 def test_restart_recovers_an_interrupted_reservation(tmp_path, monkeypatch, already_published):
-    from meeting_crew import server
+    from meeting_crew import processing
     from meeting_crew.pipeline import RecordedLLM
     from meeting_crew.source import fetch_fixture
 
@@ -161,17 +161,17 @@ def test_restart_recovers_an_interrupted_reservation(tmp_path, monkeypatch, alre
         store.pin(bot_id, run_id)
         if already_published:
             store.publish(
-                bot_id, run_id, *server.run_crew(segments, RecordedLLM(FIXTURES / "crew_responses.json"))
+                bot_id, run_id, *processing.run_crew(segments, RecordedLLM(FIXTURES / "crew_responses.json"))
             )
         (tmp_path / ".staging" / "interrupted.tmp").write_text("unpublished")
-    original = server.run_crew
+    original = processing.run_crew
     calls = []
 
     def counted(segments, model):
         calls.append(1)
         return original(segments, model)
 
-    monkeypatch.setattr(server, "run_crew", counted)
+    monkeypatch.setattr(processing, "run_crew", counted)
     with TestClient(create_app(settings(tmp_path))) as client:
         assert store.wait(bot_id, "processed", timeout=10)
         assert client.post("/webhook", content=BODY).json()["status"] == "duplicate"
@@ -193,7 +193,7 @@ def test_accepted_delivery_with_invalid_transcript_fails_without_running_crew(
     copy2(FIXTURES / "bot_detail.json", fixture_dir)
     (fixture_dir / next(FIXTURES.glob("transcript-*.json")).name).write_text(json.dumps(bad_transcript))
     crew_calls = []
-    monkeypatch.setattr("meeting_crew.server.run_crew", lambda *args: crew_calls.append(args))
+    monkeypatch.setattr("meeting_crew.processing.run_crew", lambda *args: crew_calls.append(args))
     output_dir = tmp_path / "out"
     bot_id = json.loads(BODY)["bot_id"]
     with TestClient(create_app(Settings(output_dir=output_dir, fixture_dir=fixture_dir))) as client:
